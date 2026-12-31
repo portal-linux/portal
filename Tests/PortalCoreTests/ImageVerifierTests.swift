@@ -25,20 +25,13 @@ struct ImageVerifierTests {
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: dir) }
 
-        let keyPath = dir.appendingPathComponent("test.key")
-        let pubPath = dir.appendingPathComponent("test.pub")
         let filePath = dir.appendingPathComponent("payload.bin")
-        try "payload contents".write(to: filePath, atomically: true, encoding: .utf8)
-
-        try runMinisign(["-G", "-p", pubPath.path, "-s", keyPath.path, "-W"])
-        try runMinisign(["-S", "-s", keyPath.path, "-m", filePath.path])
-
-        let publicKey = try String(contentsOf: pubPath, encoding: .utf8)
-            .split(separator: "\n").last.map(String.init) ?? ""
-        let sigURL = URL(fileURLWithPath: filePath.path + ".minisig")
+        let sigURL = dir.appendingPathComponent("payload.bin.minisig")
+        try MinisignFixture.payload.write(to: filePath, atomically: true, encoding: .utf8)
+        try MinisignFixture.signature.write(to: sigURL, atomically: true, encoding: .utf8)
 
         #expect(try ImageVerifier.verifyMinisignSignature(
-            fileURL: filePath, signatureFileURL: sigURL, publicKey: publicKey
+            fileURL: filePath, signatureFileURL: sigURL, publicKey: MinisignFixture.publicKey
         ))
     }
 
@@ -47,31 +40,21 @@ struct ImageVerifierTests {
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: dir) }
 
-        let keyPath = dir.appendingPathComponent("test.key")
-        let pubPath = dir.appendingPathComponent("test.pub")
         let filePath = dir.appendingPathComponent("payload.bin")
-        try "payload contents".write(to: filePath, atomically: true, encoding: .utf8)
+        let sigURL = dir.appendingPathComponent("payload.bin.minisig")
+        try MinisignFixture.payload.write(to: filePath, atomically: true, encoding: .utf8)
+        try MinisignFixture.signature.write(to: sigURL, atomically: true, encoding: .utf8)
 
-        try runMinisign(["-G", "-p", pubPath.path, "-s", keyPath.path, "-W"])
-        try runMinisign(["-S", "-s", keyPath.path, "-m", filePath.path])
+        // the same signature has to pass first, or a verifier that rejects
+        // everything would satisfy this test.
+        #expect(try ImageVerifier.verifyMinisignSignature(
+            fileURL: filePath, signatureFileURL: sigURL, publicKey: MinisignFixture.publicKey
+        ))
 
         try "tampered contents".write(to: filePath, atomically: true, encoding: .utf8)
 
-        let publicKey = try String(contentsOf: pubPath, encoding: .utf8)
-            .split(separator: "\n").last.map(String.init) ?? ""
-        let sigURL = URL(fileURLWithPath: filePath.path + ".minisig")
-
         #expect(try ImageVerifier.verifyMinisignSignature(
-            fileURL: filePath, signatureFileURL: sigURL, publicKey: publicKey
+            fileURL: filePath, signatureFileURL: sigURL, publicKey: MinisignFixture.publicKey
         ) == false)
     }
-}
-
-private func runMinisign(_ arguments: [String]) throws {
-    let process = Process()
-    process.executableURL = URL(fileURLWithPath: "/opt/homebrew/bin/minisign")
-    process.arguments = arguments
-    process.standardInput = FileHandle.nullDevice
-    try process.run()
-    process.waitUntilExit()
 }
